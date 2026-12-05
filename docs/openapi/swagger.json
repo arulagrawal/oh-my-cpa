@@ -2365,7 +2365,7 @@
             "CookieAuth": []
           }
         ],
-        "description": "Save per-key primary connections and shared Claude quota reserves. A null policy restores unrestricted routing.",
+        "description": "Save per-key primary and shared connections. A null policy restores unrestricted routing.",
         "consumes": [
           "application/json"
         ],
@@ -4881,6 +4881,122 @@
           },
           "503": {
             "description": "Service Unavailable",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          }
+        }
+      }
+    },
+    "/v1/management/connection-sharing": {
+      "get": {
+        "security": [
+          {
+            "CookieAuth": []
+          }
+        ],
+        "description": "Read how much of each shareable Claude connection's 5-hour and weekly windows keys that do not own it may use in total.",
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "ClientKeys"
+        ],
+        "summary": "List connection sharing limits",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/api.ConnectionSharingListDTO"
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          }
+        }
+      }
+    },
+    "/v1/management/connection-sharing/{auth_index}": {
+      "put": {
+        "security": [
+          {
+            "CookieAuth": []
+          }
+        ],
+        "description": "Save how much of a Claude connection's 5-hour and weekly windows keys that do not own it may use in total.",
+        "consumes": [
+          "application/json"
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "ClientKeys"
+        ],
+        "summary": "Set connection sharing limits",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "Connection auth index",
+            "name": "auth_index",
+            "in": "path",
+            "required": true
+          },
+          {
+            "description": "Revision and limits",
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/api.ConnectionSharingUpdateDTO"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "description": "Bad Request",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
             "schema": {
               "$ref": "#/definitions/api.ErrorResponseDTO"
             }
@@ -16378,6 +16494,51 @@
         }
       }
     },
+    "api.ConnectionSharingDTO": {
+      "type": "object",
+      "properties": {
+        "auth_index": {
+          "type": "string"
+        },
+        "others_five_hour": {
+          "type": "integer"
+        },
+        "others_weekly": {
+          "type": "integer"
+        }
+      }
+    },
+    "api.ConnectionSharingListDTO": {
+      "type": "object",
+      "properties": {
+        "connections": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/api.ConnectionSharingDTO"
+          }
+        },
+        "revision": {
+          "type": "string"
+        },
+        "supported": {
+          "type": "boolean"
+        }
+      }
+    },
+    "api.ConnectionSharingUpdateDTO": {
+      "type": "object",
+      "properties": {
+        "others_five_hour": {
+          "type": "integer"
+        },
+        "others_weekly": {
+          "type": "integer"
+        },
+        "revision": {
+          "type": "string"
+        }
+      }
+    },
     "api.CreateCustomIconRequestDTO": {
       "type": "object",
       "properties": {
@@ -25781,19 +25942,6 @@
       "properties": {
         "auth_index": {
           "type": "string"
-        },
-        "five_hour_limit": {
-          "description": "A nil limit leaves that window uncapped for the key.",
-          "type": "integer"
-        },
-        "five_hour_remaining": {
-          "type": "integer"
-        },
-        "weekly_limit": {
-          "type": "integer"
-        },
-        "weekly_remaining": {
-          "type": "integer"
         }
       }
     },

@@ -140,7 +140,7 @@ func TestManagementClientAPIKeyAcceptsMaxLengthAndDistinguishes413(t *testing.T)
 	}
 }
 
-func TestClientKeyRoutingValidatesConnectionAndReserve(t *testing.T) {
+func TestClientKeyRoutingValidatesPrimaryAndSharedConnections(t *testing.T) {
 	connections := clientKeyRoutingConnections([]management.AuthFile{
 		{AuthIndex: "claude", Provider: "claude", Name: "claude-leason"},
 		{AuthIndex: "ambiguous", Provider: "claude", Name: "first"},
@@ -151,26 +151,10 @@ func TestClientKeyRoutingValidatesConnectionAndReserve(t *testing.T) {
 	})
 	policy := management.ClientKeyRoutePolicy{
 		Primary: []string{"api"},
-		Shared: []management.ClientKeySharedConnection{
-			{AuthIndex: "claude", FiveHourRemaining: 50, WeeklyRemaining: 75},
-		},
+		Shared:  []management.ClientKeySharedConnection{{AuthIndex: "claude"}},
 	}
 	if !validClientKeyPolicy(policy, connections) {
 		t.Fatal("an API connection can be primary and Claude OAuth can be shared")
-	}
-	policy.Shared[0].WeeklyRemaining = 101
-	if validClientKeyPolicy(policy, connections) {
-		t.Fatal("accepted out-of-range reserve")
-	}
-	policy.Shared[0].WeeklyRemaining = 75
-	limit := 20
-	policy.Shared[0].FiveHourLimit, policy.Shared[0].WeeklyLimit = &limit, &limit
-	if !validClientKeyPolicy(policy, connections) {
-		t.Fatal("rejected in-range limits")
-	}
-	limit = 101
-	if validClientKeyPolicy(policy, connections) {
-		t.Fatal("accepted out-of-range limit")
 	}
 	policy.Shared[0] = management.ClientKeySharedConnection{AuthIndex: "api"}
 	policy.Primary = []string{"claude"}
@@ -240,7 +224,7 @@ func TestClientKeyRoutingFacadeChecksRevisionAndWritesOnePolicy(t *testing.T) {
 			}
 			policy := rule.Keys[rule.Fingerprint("tenant-key")]
 			if len(rule.Secret) != 64 || len(rule.Keys) != 1 || len(policy.Primary) != 1 || policy.Primary[0] != "arul" ||
-				len(policy.Shared) != 1 || policy.Shared[0].AuthIndex != "leason" || policy.Shared[0].WeeklyRemaining != 75 {
+				len(policy.Shared) != 1 || policy.Shared[0].AuthIndex != "leason" {
 				t.Error("gateway received an incorrect routing policy")
 			}
 			w.WriteHeader(http.StatusOK)
@@ -268,7 +252,7 @@ func TestClientKeyRoutingFacadeChecksRevisionAndWritesOnePolicy(t *testing.T) {
 		{revision: "stale", want: http.StatusConflict},
 		{revision: current.Revision, want: http.StatusNoContent},
 	} {
-		body := fmt.Sprintf(`{"revision":%q,"fingerprint":%q,"is_scoped":true,"policy":{"primary":["arul"],"shared":[{"auth_index":"leason","five_hour_remaining":50,"weekly_remaining":75}]}}`, attempt.revision, keyFingerprint)
+		body := fmt.Sprintf(`{"revision":%q,"fingerprint":%q,"is_scoped":true,"policy":{"primary":["arul"],"shared":[{"auth_index":"leason"}]}}`, attempt.revision, keyFingerprint)
 		response, received := doJSON(t, client, http.MethodPut, endpoint, body)
 		if response.StatusCode != attempt.want {
 			t.Fatalf("save returned %d, want %d: %s", response.StatusCode, attempt.want, received)
@@ -292,5 +276,62 @@ func TestApplyBorrowedUsageSplitsOnlyBorrowingKeys(t *testing.T) {
 	}
 	if dtos[1].BorrowedTokens != nil {
 		t.Fatalf("a key that borrows nothing carries a split: %+v", dtos[1])
+	}
+}
+
+func TestConnectionSharingReadsDefaultsAndWritesOneLimit(t *testing.T) {
+	const raw = "config-version: 8\naccess: {api-keys: [tenant-key]}\n"
+	etag := fmt.Sprintf(`"%x"`, sha256.Sum256([]byte(raw)))
+	var writes atomic.Int32
+	client, baseURL, _ := startDashboardTestServerStoring(t, raw, func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method + " " + r.URL.Path {
+		case "GET /v8/management/config.yaml":
+			w.Header().Set("ETag", etag)
+			_, _ = w.Write([]byte(raw))
+		case "GET /v8/management/routing/client-key-quota":
+			_, _ = w.Write([]byte(`{"supported":true}`))
+		case "GET /v8/management/credentials":
+			_, _ = w.Write([]byte(`{"files":[{"name":"claude-arul","auth_index":"arul","provider":"claude"},{"name":"claude-leason","auth_index":"leason","provider":"claude"}]}`))
+		case "PUT /v8/management/config/access/key-routing":
+			writes.Add(1)
+			var rule management.ClientKeyRouting
+			if err := json.NewDecoder(r.Body).Decode(&rule); err != nil {
+				t.Error(err)
+			}
+			limits := rule.Connections["leason"]
+			if len(rule.Connections) != 1 || limits.OthersFiveHour == nil || *limits.OthersFiveHour != 30 ||
+				limits.OthersWeekly == nil || *limits.OthersWeekly != 10 {
+				t.Errorf("gateway received connections %+v", rule.Connections)
+			}
+			w.WriteHeader(http.StatusOK)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+	endpoint := baseURL + "/omc/api/v1/management/connection-sharing"
+	response, body := getJSON(t, client, endpoint)
+	var list ConnectionSharingListDTO
+	if response.StatusCode != http.StatusOK || json.Unmarshal(body, &list) != nil || !list.Supported || len(list.Connections) != 2 ||
+		list.Connections[0].OthersFiveHour != 50 || list.Connections[0].OthersWeekly != 25 {
+		t.Fatalf("read sharing = %d %s", response.StatusCode, body)
+	}
+	for _, attempt := range []struct {
+		revision, body string
+		want           int
+	}{
+		{"stale", `{"revision":"stale","others_five_hour":30,"others_weekly":10}`, http.StatusConflict},
+		{list.Revision, `{"revision":"` + list.Revision + `","others_five_hour":101,"others_weekly":10}`, http.StatusBadRequest},
+		{list.Revision, `{"revision":"` + list.Revision + `","others_five_hour":30,"others_weekly":10}`, http.StatusNoContent},
+	} {
+		response, received := doJSON(t, client, http.MethodPut, endpoint+"/leason", attempt.body)
+		if response.StatusCode != attempt.want {
+			t.Fatalf("save %q returned %d, want %d: %s", attempt.body, response.StatusCode, attempt.want, received)
+		}
+	}
+	if response, _ := doJSON(t, client, http.MethodPut, endpoint+"/missing", `{"revision":"`+list.Revision+`","others_five_hour":30,"others_weekly":10}`); response.StatusCode != http.StatusNotFound {
+		t.Fatalf("unknown connection returned %d", response.StatusCode)
+	}
+	if writes.Load() != 1 {
+		t.Fatalf("gateway writes = %d, want 1", writes.Load())
 	}
 }

@@ -15,8 +15,9 @@ import (
 const clientKeyQuotaEndpoint = "/routing/client-key-quota"
 
 type ClientKeyRouting struct {
-	Secret string                          `yaml:"secret-key" json:"secret-key"`
-	Keys   map[string]ClientKeyRoutePolicy `yaml:"keys" json:"keys"`
+	Secret      string                                `yaml:"secret-key" json:"secret-key"`
+	Keys        map[string]ClientKeyRoutePolicy       `yaml:"keys" json:"keys"`
+	Connections map[string]ClientKeyConnectionSharing `yaml:"connections,omitempty" json:"connections,omitempty"`
 }
 
 type ClientKeyRoutePolicy struct {
@@ -25,17 +26,31 @@ type ClientKeyRoutePolicy struct {
 }
 
 type ClientKeySharedConnection struct {
-	AuthIndex         string `yaml:"auth_index" json:"auth_index"`
-	FiveHourRemaining int    `yaml:"five_hour_remaining" json:"five_hour_remaining"`
-	WeeklyRemaining   int    `yaml:"weekly_remaining" json:"weekly_remaining"`
-	// A nil limit leaves that window uncapped for the key.
-	FiveHourLimit *int `yaml:"five_hour_limit,omitempty" json:"five_hour_limit,omitempty"`
-	WeeklyLimit   *int `yaml:"weekly_limit,omitempty" json:"weekly_limit,omitempty"`
+	AuthIndex string `yaml:"auth_index" json:"auth_index"`
 }
 
-// Capped reports whether the key's use of the connection is limited.
-func (s ClientKeySharedConnection) Capped() bool {
-	return s.FiveHourLimit != nil || s.WeeklyLimit != nil
+// ClientKeyConnectionSharing caps what all keys that do not own a connection may use of
+// it together, as a percentage of each window. Nil leaves the gateway default.
+type ClientKeyConnectionSharing struct {
+	OthersFiveHour *int `yaml:"others_five_hour,omitempty" json:"others_five_hour,omitempty"`
+	OthersWeekly   *int `yaml:"others_weekly,omitempty" json:"others_weekly,omitempty"`
+}
+
+// Defaults the gateway applies to a connection with no stored limit.
+const (
+	DefaultOthersFiveHourLimit = 50
+	DefaultOthersWeeklyLimit   = 25
+)
+
+func (s ClientKeyConnectionSharing) Limits() (fiveHour, weekly int) {
+	fiveHour, weekly = DefaultOthersFiveHourLimit, DefaultOthersWeeklyLimit
+	if s.OthersFiveHour != nil {
+		fiveHour = *s.OthersFiveHour
+	}
+	if s.OthersWeekly != nil {
+		weekly = *s.OthersWeekly
+	}
+	return fiveHour, weekly
 }
 
 func ParseClientKeyRouting(raw string) (ClientKeyRouting, []string, error) {
@@ -71,27 +86,24 @@ func (r ClientKeyRouting) SharedIndexes(keys []string) map[string]bool {
 	return indexes
 }
 
-// CappedBorrowers maps each capped shared connection to its borrowing keys, as
-// usage-record identity -> routing fingerprint.
-func (r ClientKeyRouting) CappedBorrowers(keys []string, usageIdentity func(string) (string, error)) (map[string]map[string]string, error) {
-	borrowers := make(map[string]map[string]string)
+// Owners maps each connection to the keys that hold it as a primary, as usage-record
+// identities. Every other key counts as an "other" on that connection.
+func (r ClientKeyRouting) Owners(keys []string, usageIdentity func(string) (string, error)) (map[string][]string, error) {
+	owners := make(map[string][]string)
 	for _, key := range keys {
-		routingFingerprint := r.Fingerprint(key)
-		for _, shared := range r.Keys[routingFingerprint].Shared {
-			if !shared.Capped() {
-				continue
-			}
-			identity, err := usageIdentity(key)
-			if err != nil {
-				return nil, err
-			}
-			if borrowers[shared.AuthIndex] == nil {
-				borrowers[shared.AuthIndex] = make(map[string]string)
-			}
-			borrowers[shared.AuthIndex][identity] = routingFingerprint
+		primary := r.Keys[r.Fingerprint(key)].Primary
+		if len(primary) == 0 {
+			continue
+		}
+		identity, err := usageIdentity(key)
+		if err != nil {
+			return nil, err
+		}
+		for _, index := range primary {
+			owners[index] = append(owners[index], identity)
 		}
 	}
-	return borrowers, nil
+	return owners, nil
 }
 
 func (c *Client) SupportsClientKeyRouting(ctx context.Context) (bool, error) {
@@ -112,13 +124,10 @@ type ClientKeyQuotaReading struct {
 	WeeklyResetAt     int64   `json:"weekly_reset_at"`
 	FiveHourRemaining float64 `json:"five_hour_remaining"`
 	WeeklyRemaining   float64 `json:"weekly_remaining"`
-	// Keys is each capped borrower's attributed consumption, by routing fingerprint.
-	Keys map[string]ClientKeyQuotaUsage `json:"keys,omitempty"`
-}
-
-type ClientKeyQuotaUsage struct {
-	FiveHourUsed float64 `json:"five_hour_used"`
-	WeeklyUsed   float64 `json:"weekly_used"`
+	// OthersFiveHourUsed and OthersWeeklyUsed are the window percentages consumed by
+	// traffic that is not the owners' own.
+	OthersFiveHourUsed float64 `json:"others_five_hour_used"`
+	OthersWeeklyUsed   float64 `json:"others_weekly_used"`
 }
 
 func (c *Client) ReplaceClientKeyQuota(ctx context.Context, readings map[string]ClientKeyQuotaReading) error {

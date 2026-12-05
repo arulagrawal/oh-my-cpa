@@ -222,8 +222,6 @@ export default {
   'keys.routing_scoped': 'Kết nối đã chọn',
   'keys.routing_primary': 'Kết nối chính',
   'keys.routing_shared': 'Kết nối Claude dùng chung',
-  'keys.routing_five_hour_limit': 'Hạn mức 5 giờ khóa này được dùng',
-  'keys.routing_weekly_limit': 'Hạn mức tuần khóa này được dùng',
   'keys.routing_rotate': 'Đặt phạm vi cho khóa thay thế rồi thu hồi khóa này.',
   'keys.routing_unavailable': 'Cổng này không hỗ trợ định tuyến theo khóa.',
   'keys.stat_all': 'Tất cả khóa',

@@ -47,18 +47,21 @@ connections** and assign its primary OAuth or API connections. CPA tries those
 connections in selection order. A scoped key can only use the connections assigned
 to it.
 
-To borrow a Claude OAuth connection, add it under **Shared Claude connections** and
-set how much of each window the key can use. A new connection starts at 50% of the
-5-hour window and 25% of the weekly window, which leaves the rest for its owner. CPA
-checks both windows before using the shared connection and stops routing the key to it
-once either limit is reached. OMC measures a key's use by attributing the connection's
-used percentage to each key by its share of the window's request cost, so the owner's
-own traffic counts toward the total but not against the borrower. The limit applies to
-one key: if several keys borrow the same connection, their limits add up.
+To borrow a Claude OAuth connection, add it under **Shared Claude connections**. A key
+that has the connection as a primary is its owner, and every other key is an other.
+
+Set how much of the connection the others may use in total on the connection itself:
+open the credential under **OAuth** and move **Others, 5-hour window** and **Others,
+weekly window**. A connection with no stored limit allows others 50% of the 5-hour
+window and 25% of the week, which leaves the rest for its owner. CPA checks both windows
+before routing a borrowing key to the connection and stops once either limit is reached,
+for every borrower at once. OMC attributes the connection's used percentage to the
+owners and the others by their share of the window's request cost, so the figure is
+accurate when the connection is used through the gateway.
 
 For two people who each own a Claude connection, give each key its own connection as
 primary and the other's as shared. Each key then uses its own connection first and
-borrows from the other's up to its limits.
+borrows from the other's up to that connection's limits for others.
 
 Requests already in flight can use quota before the next
 observation arrives. OMC refreshes shared connections on a five-minute schedule,

@@ -127,6 +127,7 @@ export default {
   "audit.action.api_key.delete": "Memadam kunci klien",
   "audit.action.api_key.reveal": "Mendedahkan kunci klien",
   "audit.action.client_key.routing": "Mengemas kini penghalaan kunci klien",
+  "audit.action.client_key.connection_sharing": "Mengemas kini had perkongsian sambungan",
   "audit.action.client_key.alias_set": "Menamakan kunci klien",
   "audit.action.client_key.alias_clear": "Mengosongkan nama kunci klien",
   "audit.action.provider.create": "Menambah penyedia",

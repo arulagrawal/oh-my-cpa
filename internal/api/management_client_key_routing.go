@@ -164,7 +164,7 @@ func (h *Handler) getClientKeyRouting(w http.ResponseWriter, request *http.Reque
 }
 
 // @Summary Set client API key routing
-// @Description Save per-key primary connections and shared Claude quota reserves. A null policy restores unrestricted routing.
+// @Description Save per-key primary and shared connections. A null policy restores unrestricted routing.
 // @Tags ClientKeys
 // @Accept json
 // @Produce json
@@ -301,19 +301,12 @@ func validClientKeyPolicy(policy management.ClientKeyRoutePolicy, connections ma
 		seen[index] = true
 	}
 	for _, shared := range policy.Shared {
-		if !connections[shared.AuthIndex].CanShare || seen[shared.AuthIndex] ||
-			shared.FiveHourRemaining < 0 || shared.FiveHourRemaining > 100 ||
-			shared.WeeklyRemaining < 0 || shared.WeeklyRemaining > 100 ||
-			!validClientKeyLimit(shared.FiveHourLimit) || !validClientKeyLimit(shared.WeeklyLimit) {
+		if !connections[shared.AuthIndex].CanShare || seen[shared.AuthIndex] {
 			return false
 		}
 		seen[shared.AuthIndex] = true
 	}
 	return true
-}
-
-func validClientKeyLimit(limit *int) bool {
-	return limit == nil || (*limit >= 0 && *limit <= 100)
 }
 
 func checkClientKeyRotation(raw, key string) error {

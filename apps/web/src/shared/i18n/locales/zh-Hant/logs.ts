@@ -127,6 +127,7 @@ export default {
   "audit.action.api_key.delete": "刪除用戶端金鑰",
   "audit.action.api_key.reveal": "檢視用戶端金鑰明文",
   "audit.action.client_key.routing": "修改用戶端金鑰路由",
+  "audit.action.client_key.connection_sharing": "修改連線共享上限",
   "audit.action.client_key.alias_set": "設定金鑰名稱",
   "audit.action.client_key.alias_clear": "清除金鑰名稱",
   "audit.action.provider.create": "新增供應商",

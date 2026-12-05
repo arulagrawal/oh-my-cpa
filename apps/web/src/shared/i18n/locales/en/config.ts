@@ -222,8 +222,6 @@ export default {
   'keys.routing_scoped': 'Selected connections',
   'keys.routing_primary': 'Primary connections',
   'keys.routing_shared': 'Shared Claude connections',
-  'keys.routing_five_hour_limit': '5-hour quota this key can use',
-  'keys.routing_weekly_limit': 'Weekly quota this key can use',
   'keys.routing_rotate': 'Scope a replacement key, then revoke this key to rotate it.',
   'keys.routing_unavailable': 'This gateway does not support per-key routing.',
   'keys.stat_all': 'All keys',

@@ -124,6 +124,7 @@ export default {
   'audit.action.api_key.delete': '删除客户端密钥',
   'audit.action.api_key.reveal': '查看客户端密钥明文',
   'audit.action.client_key.routing': '修改客户端密钥路由',
+  'audit.action.client_key.connection_sharing': '修改连接共享上限',
   'audit.action.client_key.alias_set': '设置密钥名称',
   'audit.action.client_key.alias_clear': '清除密钥名称',
   'audit.action.provider.create': '新增提供商',

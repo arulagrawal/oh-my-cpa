@@ -70,7 +70,7 @@ import {
   ConfigSourceResponse,
   ConfigSourceSaveResponse,
 } from '../types/configManagement';
-import { ClientAPIKeyItem, ClientKeyUsageItem, ProviderErrorRule, ProviderItem, SaveProviderPayload } from '../types/providers';
+import { ClientAPIKeyItem, ClientKeyUsageItem, ConnectionSharingResult, ConnectionSharingUpdate, ProviderErrorRule, ProviderItem, SaveProviderPayload } from '../types/providers';
 import { GatewayModelItem } from '../types/gatewayModels';
 import { OAuthProviderItem, StartOAuthResponse, OAuthStatusResponse, OAuthCallbackResponse, OAuthCancelResponse, SIWCBindingStart, SIWCBindingStatus } from '../types/oauth';
 import { QuotaOverviewResponse, CredentialQuotaDetailResponse, QuotaItem, QuotaCapacityHistory, QuotaSubscriptionCycleHistory } from '../types/quota';
@@ -780,6 +780,17 @@ export const api = {
 
   async putClientKeyRouting(index: number, update: ClientKeyRoutingUpdate): Promise<void> {
     return request<void>(`/management/api-keys/${index}/routing`, {
+      method: 'PUT',
+      body: JSON.stringify(update),
+    });
+  },
+
+  async getConnectionSharing(): Promise<ConnectionSharingResult> {
+    return request<ConnectionSharingResult>('/management/connection-sharing');
+  },
+
+  async putConnectionSharing(authIndex: string, update: ConnectionSharingUpdate): Promise<void> {
+    return request<void>(`/management/connection-sharing/${encodeURIComponent(authIndex)}`, {
       method: 'PUT',
       body: JSON.stringify(update),
     });

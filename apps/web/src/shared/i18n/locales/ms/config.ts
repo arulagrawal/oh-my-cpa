@@ -222,8 +222,6 @@ export default {
   "keys.routing_scoped": "Sambungan terpilih",
   "keys.routing_primary": "Sambungan utama",
   "keys.routing_shared": "Sambungan Claude dikongsi",
-  "keys.routing_five_hour_limit": "Kuota 5 jam yang boleh digunakan kunci ini",
-  "keys.routing_weekly_limit": "Kuota mingguan yang boleh digunakan kunci ini",
   "keys.routing_rotate": "Tetapkan penghalaan untuk kunci ganti, kemudian batalkan kunci ini.",
   "keys.routing_unavailable": "Gerbang ini tidak menyokong penghalaan mengikut kunci.",
   "keys.stat_all": "Semua kunci",

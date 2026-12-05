@@ -645,3 +645,24 @@ it('explicitly sets disabled=false on resume and returns the real mutation outco
     view.unmount();
   }
 });
+
+it('saves what keys that do not own a connection may use of it', async () => {
+  const api = installOmcApi({ authFiles: [{ file: FILE, fields: FIELDS }] });
+  serveProviderCatalog(api);
+  api.on('GET', '/management/connection-sharing', () => ({
+    supported: true, revision: 'rev-1', connections: [{ auth_index: 'exact-claude', others_five_hour: 50, others_weekly: 25 }],
+  }));
+  api.on('PUT', '/management/connection-sharing/exact-claude', () => new Response(null, { status: 204 }));
+  const view = renderWithOmc(<AuthFileDetailDrawer file={FILE} open canEdit initialSection="configuration" onClose={vi.fn()} onSaved={vi.fn()} onDownload={vi.fn()} />, { isStrict: true });
+  try {
+    const fiveHour = await screen.findByRole('slider', { name: 'Others, 5-hour window' });
+    expect(screen.getByText('50%')).toBeTruthy();
+    fireEvent.change(fiveHour, { target: { value: '65' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.writes('/management/connection-sharing/exact-claude').map(request => request.body)).toEqual([
+      { revision: 'rev-1', others_five_hour: 65, others_weekly: 25 },
+    ]));
+  } finally {
+    view.unmount();
+  }
+});
