@@ -1,4 +1,5 @@
 import { CredentialRecoveryPanel } from './CredentialRecoveryPanel';
+import { ConnectionSharing } from './ConnectionSharing';
 import { MetaLine } from '../../../shared/components/common/MetaLine';
 import { BrandTile } from '../../../shared/components/common/BrandTile';
 import { AutoPauseRules, EMPTY_AUTO_PAUSE_RULES, type AutoPauseRuleValues } from './AutoPauseRules';
@@ -1140,6 +1141,10 @@ export const AuthFileDetailDrawer: React.FC<AuthFileDetailDrawerProps> = ({
                               />
                             )}
                           </div>
+                        )}
+
+                        {file.auth_index && (
+                          <ConnectionSharing authIndex={file.auth_index} disabled={file.runtime_only || !canEdit} />
                         )}
 
                         {isVertex && (

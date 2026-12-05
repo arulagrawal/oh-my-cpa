@@ -374,7 +374,7 @@ func (h *Handler) runQuotaAutoRefreshRound(ctx context.Context) (quotaAutoRefres
 				delete(shared.Indexes, index)
 			}
 		}
-		routingErr = h.publishClientKeyQuota(ctx, client, shared.Indexes, shared.Capped)
+		routingErr = h.publishClientKeyQuota(ctx, client, shared.Indexes, shared.Owners)
 	}
 	h.quotaAutoRefresh.forgetExcept(filesByIndex)
 	h.quotaReadGates.forgetExcept(filesByIndex)

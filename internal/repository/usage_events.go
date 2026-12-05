@@ -1329,53 +1329,43 @@ func NewUsageEventFilter(instanceID string, span time.Duration) UsageEventFilter
 	}
 }
 
-// ClientKeyConnectionShares returns each client key's fraction of the traffic a
-// connection served since fromMS. Every caller counts toward the total, so a key's
-// fraction does not grow when others are idle. Cost is the weight, tokens when
-// nothing is priced.
-func (r *Repository) ClientKeyConnectionShares(ctx context.Context, instanceID, authIndex string, fromMS int64) (map[string]float64, error) {
+// ClientKeyOthersShare returns the fraction of a connection's traffic since fromMS
+// that did not come from the owner keys, 0 when it served nothing. Cost is the
+// weight, tokens when nothing is priced. Owners are usage-record key identities.
+func (r *Repository) ClientKeyOthersShare(ctx context.Context, instanceID, authIndex string, owners []string, fromMS int64) (float64, error) {
 	if r == nil || r.SQL() == nil {
-		return nil, errors.New("repository is not initialized")
+		return 0, errors.New("repository is not initialized")
 	}
-	rows, err := r.SQL().QueryContext(ctx, `
-		SELECT CASE WHEN api_group_label = 'api_key' THEN api_group_key ELSE '' END,
-		       COALESCE(SUM(cost_nanos), 0), COALESCE(SUM(total_tokens), 0)
+	ownerMatch := "0"
+	var ownerArgs []any
+	if len(owners) != 0 {
+		ownerMatch = "api_group_label = 'api_key' AND api_group_key IN (" + strings.TrimSuffix(strings.Repeat("?,", len(owners)), ",") + ")"
+		for _, owner := range owners {
+			ownerArgs = append(ownerArgs, owner)
+		}
+	}
+	// The owner match appears twice in the select list, ahead of the WHERE parameters.
+	args := append(append(append([]any{}, ownerArgs...), ownerArgs...), instanceID, authIndex, fromMS)
+	var cost, tokens, ownerCost, ownerTokens float64
+	err := r.SQL().QueryRowContext(ctx, `
+		SELECT COALESCE(SUM(cost_nanos), 0), COALESCE(SUM(total_tokens), 0),
+		       COALESCE(SUM(CASE WHEN `+ownerMatch+` THEN cost_nanos ELSE 0 END), 0),
+		       COALESCE(SUM(CASE WHEN `+ownerMatch+` THEN total_tokens ELSE 0 END), 0)
 		FROM usage_events
-		WHERE instance_id = ? AND auth_index = ? AND timestamp_ms >= ?
-		GROUP BY 1`, instanceID, authIndex, fromMS)
+		WHERE instance_id = ? AND auth_index = ? AND timestamp_ms >= ?`,
+		args...,
+	).Scan(&cost, &tokens, &ownerCost, &ownerTokens)
 	if err != nil {
-		return nil, fmt.Errorf("read connection usage shares: %w", err)
+		return 0, fmt.Errorf("read connection usage share: %w", err)
 	}
-	defer rows.Close()
-	costs, tokens := map[string]float64{}, map[string]float64{}
-	var totalCost, totalTokens float64
-	for rows.Next() {
-		var key string
-		var cost, tokenCount float64
-		if err := rows.Scan(&key, &cost, &tokenCount); err != nil {
-			return nil, fmt.Errorf("scan connection usage share: %w", err)
-		}
-		costs[key], tokens[key] = cost, tokenCount
-		totalCost += cost
-		totalTokens += tokenCount
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	weights, total := costs, totalCost
+	total, owned := cost, ownerCost
 	if total <= 0 {
-		weights, total = tokens, totalTokens
+		total, owned = tokens, ownerTokens
 	}
-	shares := make(map[string]float64, len(weights))
 	if total <= 0 {
-		return shares, nil
+		return 0, nil
 	}
-	for key, weight := range weights {
-		if key != "" {
-			shares[key] = weight / total
-		}
-	}
-	return shares, nil
+	return 1 - owned/total, nil
 }
 
 // ClientKeyConnectionUsage is one client key's traffic through one connection.

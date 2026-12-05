@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -450,9 +451,9 @@ func TestClientKeyUsageAttributesOnlyKeyCallers(t *testing.T) {
 	}
 }
 
-// A borrowing key's cap is judged against its portion of the connection's traffic, in
-// which every caller counts and only requests inside the window do.
-func TestClientKeyConnectionSharesWeighEveryCallerInWindow(t *testing.T) {
+// Borrowers are judged against everything the owners did not use, so every other caller
+// counts and only requests inside the window and on the connection do.
+func TestClientKeyOthersShareCountsEveryNonOwnerInWindow(t *testing.T) {
 	repo := fingerprintTestRepository(t)
 	ctx := context.Background()
 	base := time.Date(2026, 9, 11, 9, 0, 0, 0, time.UTC)
@@ -464,23 +465,25 @@ func TestClientKeyConnectionSharesWeighEveryCallerInWindow(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	insert("share-1", "key-a", "api_key", "claude", base, 30)
-	insert("share-2", "key-b", "api_key", "claude", base.Add(time.Minute), 10)
-	insert("share-3", "oauth-pool", "provider", "claude", base.Add(2*time.Minute), 60)
-	insert("share-4", "key-a", "api_key", "other", base, 500)
-	insert("share-5", "key-a", "api_key", "claude", base.Add(-time.Hour), 900)
+	insert("share-1", "owner", "api_key", "claude", base, 60)
+	insert("share-2", "borrower", "api_key", "claude", base.Add(time.Minute), 30)
+	insert("share-3", "oauth-pool", "provider", "claude", base.Add(2*time.Minute), 10)
+	insert("share-4", "owner", "api_key", "other", base, 500)
+	insert("share-5", "borrower", "api_key", "claude", base.Add(-time.Hour), 900)
 
-	shares, err := repo.ClientKeyConnectionShares(ctx, "default", "claude", base.Add(-time.Minute).UnixMilli())
+	owner, err := repo.UsageClientKeyFingerprint("owner")
 	if err != nil {
 		t.Fatal(err)
 	}
-	keyA, errA := repo.UsageClientKeyFingerprint("key-a")
-	keyB, errB := repo.UsageClientKeyFingerprint("key-b")
-	if errA != nil || errB != nil {
-		t.Fatal(errA, errB)
+	from := base.Add(-time.Minute).UnixMilli()
+	if share, err := repo.ClientKeyOthersShare(ctx, "default", "claude", []string{owner}, from); err != nil || math.Abs(share-0.4) > 1e-9 {
+		t.Fatalf("others share = %v, %v; want 0.4", share, err)
 	}
-	if len(shares) != 2 || shares[keyA] != 0.3 || shares[keyB] != 0.1 {
-		t.Fatalf("shares = %v, want key-a 0.3 and key-b 0.1", shares)
+	if share, err := repo.ClientKeyOthersShare(ctx, "default", "claude", nil, from); err != nil || share != 1 {
+		t.Fatalf("with no owner everyone is an other: %v, %v", share, err)
+	}
+	if share, err := repo.ClientKeyOthersShare(ctx, "default", "idle", []string{owner}, from); err != nil || share != 0 {
+		t.Fatalf("an idle connection has no others: %v, %v", share, err)
 	}
 }
 

@@ -15,8 +15,8 @@ const sharedQuotaRefreshInterval = 5 * time.Minute
 type sharedClientKeyBorrowing struct {
 	// Indexes are the connections some key may borrow.
 	Indexes map[string]bool
-	// Capped maps a connection to its limited borrowers: usage identity -> routing fingerprint.
-	Capped map[string]map[string]string
+	// Owners maps a connection to the usage identities of the keys that hold it as a primary.
+	Owners map[string][]string
 }
 
 func (h *Handler) sharedClientKeyConnections(ctx context.Context, client *management.Client) (sharedClientKeyBorrowing, error) {
@@ -35,11 +35,11 @@ func (h *Handler) sharedClientKeyConnections(ctx context.Context, client *manage
 	if err != nil {
 		return sharedClientKeyBorrowing{}, err
 	}
-	capped, err := routing.CappedBorrowers(keys, h.repo.UsageClientKeyFingerprint)
+	owners, err := routing.Owners(keys, h.repo.UsageClientKeyFingerprint)
 	if err != nil {
 		return sharedClientKeyBorrowing{}, err
 	}
-	return sharedClientKeyBorrowing{Indexes: routing.SharedIndexes(keys), Capped: capped}, nil
+	return sharedClientKeyBorrowing{Indexes: routing.SharedIndexes(keys), Owners: owners}, nil
 }
 
 // borrowedConnectionsByUsageKey maps each key's usage identity to the connections it
@@ -124,7 +124,7 @@ func isSharedQuotaRefreshDue(candidate quota.AutoRefreshCandidate, nowMS int64) 
 	return false
 }
 
-func (h *Handler) publishClientKeyQuota(ctx context.Context, client *management.Client, shared map[string]bool, capped map[string]map[string]string) error {
+func (h *Handler) publishClientKeyQuota(ctx context.Context, client *management.Client, shared map[string]bool, owners map[string][]string) error {
 	indexes := make([]string, 0, len(shared))
 	for index := range shared {
 		indexes = append(indexes, index)
@@ -139,10 +139,8 @@ func (h *Handler) publishClientKeyQuota(ctx context.Context, client *management.
 		if !ok {
 			continue
 		}
-		if borrowers := capped[index]; len(borrowers) != 0 {
-			if reading.Keys, err = h.clientKeyWindowUsage(ctx, index, reading, borrowers); err != nil {
-				return err
-			}
+		if err := h.attributeOthersUsage(ctx, index, &reading, owners[index]); err != nil {
+			return err
 		}
 		readings[index] = reading
 	}
@@ -154,35 +152,31 @@ const (
 	claudeWeeklyWindow   = 7 * 24 * time.Hour
 )
 
-// clientKeyWindowUsage attributes the connection's consumed percentage to each capped
-// borrower in proportion to its share of the window's traffic. The attribution is exact
-// when quota drains in proportion to request cost.
-func (h *Handler) clientKeyWindowUsage(ctx context.Context, index string, reading management.ClientKeyQuotaReading, borrowers map[string]string) (map[string]management.ClientKeyQuotaUsage, error) {
-	usage := make(map[string]management.ClientKeyQuotaUsage, len(borrowers))
+// attributeOthersUsage sets the share of each window consumed by traffic that is not
+// the owners' own, in proportion to the owners' share of the window's request cost.
+// It assumes the connection is used through the gateway; use outside it raises the
+// connection's used percentage and is attributed the same way.
+func (h *Handler) attributeOthersUsage(ctx context.Context, index string, reading *management.ClientKeyQuotaReading, owners []string) error {
 	windows := []struct {
 		resetAtMS int64
 		period    time.Duration
 		remaining float64
-		set       func(*management.ClientKeyQuotaUsage, float64)
+		used      *float64
 	}{
-		{reading.FiveHourResetAt, claudeFiveHourWindow, reading.FiveHourRemaining, func(u *management.ClientKeyQuotaUsage, v float64) { u.FiveHourUsed = v }},
-		{reading.WeeklyResetAt, claudeWeeklyWindow, reading.WeeklyRemaining, func(u *management.ClientKeyQuotaUsage, v float64) { u.WeeklyUsed = v }},
+		{reading.FiveHourResetAt, claudeFiveHourWindow, reading.FiveHourRemaining, &reading.OthersFiveHourUsed},
+		{reading.WeeklyResetAt, claudeWeeklyWindow, reading.WeeklyRemaining, &reading.OthersWeeklyUsed},
 	}
 	for _, window := range windows {
 		if window.resetAtMS == 0 {
 			continue
 		}
-		shares, err := h.repo.ClientKeyConnectionShares(ctx, defaultInstanceID(), index, window.resetAtMS-window.period.Milliseconds())
+		share, err := h.repo.ClientKeyOthersShare(ctx, defaultInstanceID(), index, owners, window.resetAtMS-window.period.Milliseconds())
 		if err != nil {
-			return nil, err
+			return err
 		}
-		for identity, routingFingerprint := range borrowers {
-			entry := usage[routingFingerprint]
-			window.set(&entry, (100-window.remaining)*shares[identity])
-			usage[routingFingerprint] = entry
-		}
+		*window.used = (100 - window.remaining) * share
 	}
-	return usage, nil
+	return nil
 }
 
 func clientKeyQuotaReading(index string, snapshot repository.QuotaSnapshotRecord) (management.ClientKeyQuotaReading, bool) {

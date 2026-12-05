@@ -414,6 +414,8 @@ func (h *Handler) routes() chi.Router {
 				v1.Delete("/management/api-keys/{index}", h.deleteClientAPIKey)
 				v1.Get("/management/api-keys/{index}/routing", h.getClientKeyRouting)
 				v1.Put("/management/api-keys/{index}/routing", h.putClientKeyRouting)
+				v1.Get("/management/connection-sharing", h.listConnectionSharing)
+				v1.Put("/management/connection-sharing/{auth_index}", h.putConnectionSharing)
 				// Key aliases are Oh My CPA's own metadata keyed by the usage
 				// fingerprint, so they are separate from the CPA config writes above.
 				v1.Get("/management/client-key-aliases", h.listClientKeyAliases)

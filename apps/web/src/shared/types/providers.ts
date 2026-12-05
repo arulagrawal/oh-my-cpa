@@ -319,15 +319,7 @@ export interface RefreshProviderBalancesPayload {
 
 export interface ClientKeyRoutingPolicy {
   primary: string[];
-  shared: {
-    auth_index: string;
-    /** Percent of each window this key may consume on the connection; absent means uncapped. */
-    five_hour_limit?: number;
-    weekly_limit?: number;
-    /** Percent of the connection to leave for everyone else; the console writes 0 and uses the limits. */
-    five_hour_remaining: number;
-    weekly_remaining: number;
-  }[];
+  shared: { auth_index: string }[];
 }
 
 export interface ClientKeyRoutingResult {
@@ -342,4 +334,23 @@ export interface ClientKeyRoutingUpdate {
   fingerprint: string;
   is_scoped: boolean;
   policy: ClientKeyRoutingPolicy | null;
+}
+
+/** What keys that do not own a connection may use of it in total, as a percent of each window. */
+export interface ConnectionSharing {
+  auth_index: string;
+  others_five_hour: number;
+  others_weekly: number;
+}
+
+export interface ConnectionSharingResult {
+  supported: boolean;
+  revision?: string;
+  connections?: ConnectionSharing[];
+}
+
+export interface ConnectionSharingUpdate {
+  revision: string;
+  others_five_hour: number;
+  others_weekly: number;
 }

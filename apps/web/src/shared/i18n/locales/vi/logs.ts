@@ -127,6 +127,7 @@ export default {
   'audit.action.api_key.delete': 'Xóa khóa client',
   'audit.action.api_key.reveal': 'Hiện khóa client',
   'audit.action.client_key.routing': 'Cập nhật định tuyến khóa client',
+  'audit.action.client_key.connection_sharing': 'Cập nhật giới hạn chia sẻ kết nối',
   'audit.action.client_key.alias_set': 'Đặt tên khóa client',
   'audit.action.client_key.alias_clear': 'Xóa tên khóa client',
   'audit.action.provider.create': 'Thêm nhà cung cấp',

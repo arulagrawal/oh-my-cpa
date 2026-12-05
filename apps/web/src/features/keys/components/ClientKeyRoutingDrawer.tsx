@@ -5,17 +5,10 @@ import { Field } from '@/shared/components/ui/field';
 import { api, describeError } from '../../../shared/api/client';
 import type { ClientKeyRoutingPolicy, ClientKeyRoutingResult } from '../../../shared/types/providers';
 import { AppDrawer } from '../../../shared/components/common/AppDrawer';
-import { NumberInput } from '../../../shared/components/common/NumberInput';
 import { SearchSelect } from '../../../shared/components/common/SearchSelect';
 import { Notice, useToast } from '../../../shared/components/feedback';
 import { useT } from '../../../shared/i18n';
 import type { ApiKeyRecord } from './keyOverview';
-import { newSharedConnection, toLimitPolicy } from './clientKeyRoutingPolicy';
-
-const SHARED_FIELDS = [
-  { field: 'five_hour_limit', labelKey: 'keys.routing_five_hour_limit' },
-  { field: 'weekly_limit', labelKey: 'keys.routing_weekly_limit' },
-] as const;
 
 export function ClientKeyRoutingDrawer({ record, onClose }: { record: ApiKeyRecord; onClose: () => void }) {
   const t = useT();
@@ -48,7 +41,7 @@ function RoutingEditor({ record, routing, revision, onClose }: {
   const t = useT();
   const toast = useToast();
   const [isScoped, setIsScoped] = useState(routing.policy !== null);
-  const [policy, setPolicy] = useState<ClientKeyRoutingPolicy>(() => toLimitPolicy({ primary: routing.policy?.primary ?? [], shared: routing.policy?.shared ?? [] }));
+  const [policy, setPolicy] = useState<ClientKeyRoutingPolicy>({ primary: routing.policy?.primary ?? [], shared: routing.policy?.shared ?? [] });
   const [isSaving, setIsSaving] = useState(false);
   const connections = routing.connections ?? [];
   const nameCounts = new Map<string, number>();
@@ -141,34 +134,11 @@ function RoutingEditor({ record, routing, revision, onClose }: {
               options={sharedOptions}
               onChange={(indexes) => setPolicy((current) => ({
                 ...current,
-                shared: indexes.map((index) => current.shared.find((item) => item.auth_index === index) ?? newSharedConnection(index)),
+                shared: indexes.map((index) => current.shared.find((item) => item.auth_index === index) ?? { auth_index: index }),
               }))}
               disabled={isSaving}
             />
           </Field>
-          {policy.shared.map((item) => (
-            <fieldset key={item.auth_index}>
-              <legend>{labels.get(item.auth_index) ?? item.auth_index}</legend>
-              {SHARED_FIELDS.map(({ field, labelKey }) => {
-                const id = `${item.auth_index}-${field}`;
-                return (
-                  <Field key={field} label={t(labelKey)} htmlFor={id} required>
-                    <NumberInput id={id} value={item[field]} min={0} max={100} suffix="%" disabled={isSaving}
-                      onChange={(value) => {
-                        if (value === null) return;
-                        setPolicy((current) => ({
-                          ...current,
-                          shared: current.shared.map((entry) => entry.auth_index === item.auth_index
-                            ? { ...entry, [field]: value }
-                            : entry),
-                        }));
-                      }}
-                    />
-                  </Field>
-                );
-              })}
-            </fieldset>
-          ))}
         </>
       )}
     </AppDrawer>
