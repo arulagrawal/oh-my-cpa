@@ -11,6 +11,13 @@ import { Notice, useToast } from '../../../shared/components/feedback';
 import { useT } from '../../../shared/i18n';
 import type { ApiKeyRecord } from './keyOverview';
 
+const SHARED_FIELDS = [
+  { field: 'five_hour_limit', labelKey: 'keys.routing_five_hour_limit' },
+  { field: 'weekly_limit', labelKey: 'keys.routing_weekly_limit' },
+  { field: 'five_hour_remaining', labelKey: 'keys.routing_five_hour' },
+  { field: 'weekly_remaining', labelKey: 'keys.routing_weekly' },
+] as const;
+
 export function ClientKeyRoutingDrawer({ record, onClose }: { record: ApiKeyRecord; onClose: () => void }) {
   const t = useT();
   const routing = useQuery({
@@ -147,12 +154,11 @@ function RoutingEditor({ record, routing, revision, onClose }: {
           {policy.shared.map((item) => (
             <fieldset key={item.auth_index}>
               <legend>{labels.get(item.auth_index) ?? item.auth_index}</legend>
-              {(['five_hour_remaining', 'weekly_remaining'] as const).map((field) => {
-                const label = t(field === 'five_hour_remaining' ? 'keys.routing_five_hour' : 'keys.routing_weekly');
+              {SHARED_FIELDS.map(({ field, labelKey }) => {
                 const id = `${item.auth_index}-${field}`;
                 return (
-                  <Field key={field} label={label} htmlFor={id} required>
-                    <NumberInput id={id} value={item[field]} min={0} max={100} suffix="%" disabled={isSaving}
+                  <Field key={field} label={t(labelKey)} htmlFor={id} required>
+                    <NumberInput id={id} value={item[field] ?? 100} min={0} max={100} suffix="%" disabled={isSaving}
                       onChange={(value) => {
                         if (value === null) return;
                         setPolicy((current) => ({

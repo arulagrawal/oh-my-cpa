@@ -162,6 +162,16 @@ func TestClientKeyRoutingValidatesConnectionAndReserve(t *testing.T) {
 	if validClientKeyPolicy(policy, connections) {
 		t.Fatal("accepted out-of-range reserve")
 	}
+	policy.Shared[0].WeeklyRemaining = 75
+	limit := 20
+	policy.Shared[0].FiveHourLimit, policy.Shared[0].WeeklyLimit = &limit, &limit
+	if !validClientKeyPolicy(policy, connections) {
+		t.Fatal("rejected in-range limits")
+	}
+	limit = 101
+	if validClientKeyPolicy(policy, connections) {
+		t.Fatal("accepted out-of-range limit")
+	}
 	policy.Shared[0] = management.ClientKeySharedConnection{AuthIndex: "api"}
 	policy.Primary = []string{"claude"}
 	if validClientKeyPolicy(policy, connections) {
@@ -266,5 +276,21 @@ func TestClientKeyRoutingFacadeChecksRevisionAndWritesOnePolicy(t *testing.T) {
 	}
 	if writes.Load() != 1 {
 		t.Fatalf("gateway writes = %d, want 1", writes.Load())
+	}
+}
+
+func TestApplyBorrowedUsageSplitsOnlyBorrowingKeys(t *testing.T) {
+	dtos := []ClientKeyUsageDTO{{KeyFingerprint: "borrower", TotalTokens: 100}, {KeyFingerprint: "owner", TotalTokens: 50}}
+	connections := []repository.ClientKeyConnectionUsage{
+		{KeyFingerprint: "borrower", AuthIndex: "own", Requests: 3, TotalTokens: 70},
+		{KeyFingerprint: "borrower", AuthIndex: "shared", Requests: 1, TotalTokens: 30},
+		{KeyFingerprint: "owner", AuthIndex: "shared", Requests: 9, TotalTokens: 50},
+	}
+	applyBorrowedUsage(dtos, connections, map[string]map[string]bool{"borrower": {"shared": true}})
+	if dtos[0].BorrowedTokens == nil || *dtos[0].BorrowedTokens != 30 || *dtos[0].BorrowedRequests != 1 {
+		t.Fatalf("borrower split = %+v", dtos[0])
+	}
+	if dtos[1].BorrowedTokens != nil {
+		t.Fatalf("a key that borrows nothing carries a split: %+v", dtos[1])
 	}
 }

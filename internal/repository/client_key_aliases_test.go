@@ -450,6 +450,40 @@ func TestClientKeyUsageAttributesOnlyKeyCallers(t *testing.T) {
 	}
 }
 
+// A borrowing key's cap is judged against its portion of the connection's traffic, in
+// which every caller counts and only requests inside the window do.
+func TestClientKeyConnectionSharesWeighEveryCallerInWindow(t *testing.T) {
+	repo := fingerprintTestRepository(t)
+	ctx := context.Background()
+	base := time.Date(2026, 9, 11, 9, 0, 0, 0, time.UTC)
+	insert := func(id, key, label, authIndex string, at time.Time, tokens int64) {
+		t.Helper()
+		event := usageEventAt("default", id, at, usage.TokenStats{TotalTokens: tokens}, false)
+		event.APIGroupKey, event.APIGroupLabel, event.AuthIndex = key, label, authIndex
+		if _, err := repo.InsertUsageEvents(ctx, []usage.Event{event}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	insert("share-1", "key-a", "api_key", "claude", base, 30)
+	insert("share-2", "key-b", "api_key", "claude", base.Add(time.Minute), 10)
+	insert("share-3", "oauth-pool", "provider", "claude", base.Add(2*time.Minute), 60)
+	insert("share-4", "key-a", "api_key", "other", base, 500)
+	insert("share-5", "key-a", "api_key", "claude", base.Add(-time.Hour), 900)
+
+	shares, err := repo.ClientKeyConnectionShares(ctx, "default", "claude", base.Add(-time.Minute).UnixMilli())
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyA, errA := repo.UsageClientKeyFingerprint("key-a")
+	keyB, errB := repo.UsageClientKeyFingerprint("key-b")
+	if errA != nil || errB != nil {
+		t.Fatal(errA, errB)
+	}
+	if len(shares) != 2 || shares[keyA] != 0.3 || shares[keyB] != 0.1 {
+		t.Fatalf("shares = %v, want key-a 0.3 and key-b 0.1", shares)
+	}
+}
+
 // The purpose string is the contract with the ingestion path. If it ever drifts,
 // every alias silently stops resolving, so it is pinned here.
 func TestUsageClientKeyFingerprintMatchesIngestionPurpose(t *testing.T) {

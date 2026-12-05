@@ -121,7 +121,7 @@ func (h *Handler) runQuotaAutoRefreshRound(ctx context.Context) (quotaAutoRefres
 		return quotaAutoRefreshRound{}, err
 	}
 	shared, routingErr := h.sharedClientKeyConnections(ctx, client)
-	if !settings.IsEnabled() && !pauseSettings.AnyEnabled() && !hasActivePauses && !hasPendingSync && len(shared) == 0 {
+	if !settings.IsEnabled() && !pauseSettings.AnyEnabled() && !hasActivePauses && !hasPendingSync && len(shared.Indexes) == 0 {
 		return quotaAutoRefreshRound{}, routingErr
 	}
 	snapshotMaxEventID, hasSnapshotWatermark := h.latestErrorEventID(ctx)
@@ -233,7 +233,7 @@ func (h *Handler) runQuotaAutoRefreshRound(ctx context.Context) (quotaAutoRefres
 			candidate.ReadBackoffUntilMS = gate.scheduledReadAt(authIndex)
 		}
 		trigger := quota.AutoRefreshTrigger(settings, candidate, nowMS)
-		if trigger == quota.AutoRefreshTriggerNone && shared[authIndex] && canShareClientKeyConnection(file) && !file.Disabled &&
+		if trigger == quota.AutoRefreshTriggerNone && shared.Indexes[authIndex] && canShareClientKeyConnection(file) && !file.Disabled &&
 			nowMS >= candidate.ReadBackoffUntilMS && isSharedQuotaRefreshDue(candidate, nowMS) {
 			trigger = quota.AutoRefreshTriggerInterval
 		}
@@ -368,13 +368,13 @@ func (h *Handler) runQuotaAutoRefreshRound(ctx context.Context) (quotaAutoRefres
 		}(credential.file, credential.prior, credential.trigger, credential.cooldownRecoverAtMS)
 	}
 	wg.Wait()
-	if len(shared) != 0 {
-		for index := range shared {
+	if len(shared.Indexes) != 0 {
+		for index := range shared.Indexes {
 			if file := filesByIndex[index]; claims[index] != 1 || file.Disabled || !canShareClientKeyConnection(file) {
-				delete(shared, index)
+				delete(shared.Indexes, index)
 			}
 		}
-		routingErr = h.publishClientKeyQuota(ctx, client, shared)
+		routingErr = h.publishClientKeyQuota(ctx, client, shared.Indexes, shared.Capped)
 	}
 	h.quotaAutoRefresh.forgetExcept(filesByIndex)
 	h.quotaReadGates.forgetExcept(filesByIndex)

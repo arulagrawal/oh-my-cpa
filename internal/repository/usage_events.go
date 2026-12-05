@@ -1328,3 +1328,85 @@ func NewUsageEventFilter(instanceID string, span time.Duration) UsageEventFilter
 		Result:     ResultAll,
 	}
 }
+
+// ClientKeyConnectionShares returns each client key's fraction of the traffic a
+// connection served since fromMS. Every caller counts toward the total, so a key's
+// fraction does not grow when others are idle. Cost is the weight, tokens when
+// nothing is priced.
+func (r *Repository) ClientKeyConnectionShares(ctx context.Context, instanceID, authIndex string, fromMS int64) (map[string]float64, error) {
+	if r == nil || r.SQL() == nil {
+		return nil, errors.New("repository is not initialized")
+	}
+	rows, err := r.SQL().QueryContext(ctx, `
+		SELECT CASE WHEN api_group_label = 'api_key' THEN api_group_key ELSE '' END,
+		       COALESCE(SUM(cost_nanos), 0), COALESCE(SUM(total_tokens), 0)
+		FROM usage_events
+		WHERE instance_id = ? AND auth_index = ? AND timestamp_ms >= ?
+		GROUP BY 1`, instanceID, authIndex, fromMS)
+	if err != nil {
+		return nil, fmt.Errorf("read connection usage shares: %w", err)
+	}
+	defer rows.Close()
+	costs, tokens := map[string]float64{}, map[string]float64{}
+	var totalCost, totalTokens float64
+	for rows.Next() {
+		var key string
+		var cost, tokenCount float64
+		if err := rows.Scan(&key, &cost, &tokenCount); err != nil {
+			return nil, fmt.Errorf("scan connection usage share: %w", err)
+		}
+		costs[key], tokens[key] = cost, tokenCount
+		totalCost += cost
+		totalTokens += tokenCount
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	weights, total := costs, totalCost
+	if total <= 0 {
+		weights, total = tokens, totalTokens
+	}
+	shares := make(map[string]float64, len(weights))
+	if total <= 0 {
+		return shares, nil
+	}
+	for key, weight := range weights {
+		if key != "" {
+			shares[key] = weight / total
+		}
+	}
+	return shares, nil
+}
+
+// ClientKeyConnectionUsage is one client key's traffic through one connection.
+type ClientKeyConnectionUsage struct {
+	KeyFingerprint string
+	AuthIndex      string
+	Requests       int64
+	TotalTokens    int64
+}
+
+// ClientKeyConnectionUsages aggregates the window by caller key and serving
+// connection, so a key's traffic can be split by whose capacity served it.
+func (r *Repository) ClientKeyConnectionUsages(ctx context.Context, instanceID string, fromMS, toMS int64) ([]ClientKeyConnectionUsage, error) {
+	if r == nil || r.SQL() == nil {
+		return nil, errors.New("repository is not initialized")
+	}
+	rows, err := r.SQL().QueryContext(ctx, `
+		SELECT api_group_key, auth_index, COUNT(1), COALESCE(SUM(total_tokens), 0)
+		`+clientKeyUsageFilter+` AND auth_index <> ''
+		GROUP BY api_group_key, auth_index`, instanceID, fromMS, toMS)
+	if err != nil {
+		return nil, fmt.Errorf("read client key connection usage: %w", err)
+	}
+	defer rows.Close()
+	var usages []ClientKeyConnectionUsage
+	for rows.Next() {
+		var usage ClientKeyConnectionUsage
+		if err := rows.Scan(&usage.KeyFingerprint, &usage.AuthIndex, &usage.Requests, &usage.TotalTokens); err != nil {
+			return nil, fmt.Errorf("scan client key connection usage: %w", err)
+		}
+		usages = append(usages, usage)
+	}
+	return usages, rows.Err()
+}

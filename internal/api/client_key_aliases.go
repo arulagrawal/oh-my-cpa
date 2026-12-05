@@ -40,6 +40,10 @@ type ClientKeyUsageDTO struct {
 	Failed         int64  `json:"failed"`
 	TotalTokens    int64  `json:"total_tokens"`
 	LastUsedMS     int64  `json:"last_used_ms"`
+	// BorrowedRequests and BorrowedTokens are the part of the traffic that a connection
+	// shared with this key served. They are present only for a key that borrows one.
+	BorrowedRequests *int64 `json:"borrowed_requests,omitempty"`
+	BorrowedTokens   *int64 `json:"borrowed_tokens,omitempty"`
 	// Buckets is the same traffic on the response's `bucket_ms` grid, ascending; only buckets
 	// that served a request are sent, so an absent bucket is an idle one.
 	Buckets []dashboardTrafficBucket `json:"buckets"`
@@ -270,10 +274,16 @@ func (h *Handler) clientKeyUsage(writer http.ResponseWriter, request *http.Reque
 			return
 		}
 	}
+	dtos := projectClientKeyUsageDTOs(usage)
+	if borrowed := h.borrowedConnectionsByUsageKey(request.Context()); len(borrowed) != 0 {
+		if connections, connectionsErr := h.repo.ClientKeyConnectionUsages(request.Context(), defaultInstanceID(), window.FromMS, window.ToMS); connectionsErr == nil {
+			applyBorrowedUsage(dtos, connections, borrowed)
+		}
+	}
 	writeJSON(writer, http.StatusOK, ClientKeyUsageResponseDTO{
 		Window:   window,
 		BucketMS: bucketMS,
-		Usage:    projectClientKeyUsageDTOs(usage),
+		Usage:    dtos,
 	})
 }
 

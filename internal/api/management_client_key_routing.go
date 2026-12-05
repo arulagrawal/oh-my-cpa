@@ -303,12 +303,17 @@ func validClientKeyPolicy(policy management.ClientKeyRoutePolicy, connections ma
 	for _, shared := range policy.Shared {
 		if !connections[shared.AuthIndex].CanShare || seen[shared.AuthIndex] ||
 			shared.FiveHourRemaining < 0 || shared.FiveHourRemaining > 100 ||
-			shared.WeeklyRemaining < 0 || shared.WeeklyRemaining > 100 {
+			shared.WeeklyRemaining < 0 || shared.WeeklyRemaining > 100 ||
+			!validClientKeyLimit(shared.FiveHourLimit) || !validClientKeyLimit(shared.WeeklyLimit) {
 			return false
 		}
 		seen[shared.AuthIndex] = true
 	}
 	return true
+}
+
+func validClientKeyLimit(limit *int) bool {
+	return limit == nil || (*limit >= 0 && *limit <= 100)
 }
 
 func checkClientKeyRotation(raw, key string) error {

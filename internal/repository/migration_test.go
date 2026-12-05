@@ -14,6 +14,7 @@ import (
 	"github.com/oh-my-cpa/oh-my-cpa/internal/crypto"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/pricing"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/security"
+	"github.com/oh-my-cpa/oh-my-cpa/internal/timezone"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/usage"
 	"github.com/oh-my-cpa/oh-my-cpa/migrations"
 )
@@ -1288,6 +1289,8 @@ func TestMigration068RepairsPartial067SchemaAndFactPartitions(t *testing.T) {
 		}
 
 		repo := New(db)
+		// The seeded local grain is Kuala Lumpur's; the rebuild below needs a different, named zone.
+		repo.timezone = timezone.New(time.UTC)
 		if _, err := repo.QueryUsageFacts(ctx, UsageFactQuery{InstanceID: "default", FromMS: 0, ToMS: QuarterHourBucketMS - 1, BucketMS: QuarterHourBucketMS}); err == nil || !strings.Contains(err.Error(), "prompt_tokens") {
 			t.Fatalf("expected QueryUsageFacts to fail on drifted 067 schema before repair, got %v", err)
 		}

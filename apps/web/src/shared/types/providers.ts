@@ -30,6 +30,9 @@ export interface ClientKeyUsageItem {
   total_tokens: number;
   /** 0 when the window holds no matching record. */
   last_used_ms: number;
+  /** Present only for a key that borrows a connection: the part a shared connection served. */
+  borrowed_requests?: number;
+  borrowed_tokens?: number;
   /** The same traffic on the response's `bucket_ms` grid, ascending, idle buckets omitted. */
   buckets?: TrafficBucket[];
 }
@@ -320,6 +323,9 @@ export interface ClientKeyRoutingPolicy {
     auth_index: string;
     five_hour_remaining: number;
     weekly_remaining: number;
+    /** Percent of the window this key may consume; absent means uncapped. */
+    five_hour_limit?: number;
+    weekly_limit?: number;
   }[];
 }
 

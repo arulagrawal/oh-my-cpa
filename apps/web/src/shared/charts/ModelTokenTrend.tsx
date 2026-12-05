@@ -7,7 +7,7 @@ import { seriesColorRange, seriesDomainKey } from './chartTheme';
 import { useTokenDisplayStyle } from '../types/tokenDisplayContext';
 import type { DashboardModelUsage } from '../types/dashboardModels';
 import { StackedColumns, type StackedSeries } from './StackedColumns';
-import { evenTickIndices } from './stackedColumns';
+import { evenTickIndices } from './stackedColumnsLogic';
 
 export interface ModelTokenTrendProps {
   groups: DashboardModelUsage[];

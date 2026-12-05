@@ -50,7 +50,19 @@ to it.
 To borrow a Claude OAuth connection, add it under **Shared Claude connections**
 and set the percentage to keep in each window. For example, reserve 50% of the
 5-hour window and 75% of the weekly window. CPA checks both windows before using
-the shared connection. Requests already in flight can use quota before the next
+the shared connection.
+
+To limit how much of a shared connection one key can consume, set the 5-hour and
+weekly quota the key may use, for example 20% and 40%. OMC attributes the connection's
+used percentage to each key by its share of the window's request cost, so the owner's
+own traffic counts toward the total but not against the borrower. CPA stops routing
+the key to the connection once either window reaches its limit.
+
+For two people who each own a Claude connection, give each key its own connection as
+primary and the other's as shared. Each key then uses its own connection first and
+borrows from the other's up to the configured limits.
+
+Requests already in flight can use quota before the next
 observation arrives. OMC refreshes shared connections on a five-minute schedule,
 and CPA skips borrowing when a reading is missing, older than 15 minutes, or from
 a window that has reset.

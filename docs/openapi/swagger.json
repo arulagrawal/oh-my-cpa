@@ -16226,6 +16226,13 @@
     "api.ClientKeyUsageDTO": {
       "type": "object",
       "properties": {
+        "borrowed_requests": {
+          "description": "BorrowedRequests and BorrowedTokens are the part of the traffic that a connection\nshared with this key served. They are present only for a key that borrows one.",
+          "type": "integer"
+        },
+        "borrowed_tokens": {
+          "type": "integer"
+        },
         "buckets": {
           "description": "Buckets is the same traffic on the response's `bucket_ms` grid, ascending; only buckets\nthat served a request are sent, so an absent bucket is an idle one.",
           "type": "array",
@@ -25775,7 +25782,14 @@
         "auth_index": {
           "type": "string"
         },
+        "five_hour_limit": {
+          "description": "A nil limit leaves that window uncapped for the key.",
+          "type": "integer"
+        },
         "five_hour_remaining": {
+          "type": "integer"
+        },
+        "weekly_limit": {
           "type": "integer"
         },
         "weekly_remaining": {

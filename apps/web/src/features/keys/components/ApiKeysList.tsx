@@ -164,7 +164,25 @@ export const ApiKeysList: React.FC<ApiKeysListProps> = ({
     // A dash is unknown usage; a key the window saw nothing from used zero tokens, as its
     // traffic says "no requests" rather than a dash.
     if (!isUsageKnown) return <span className={styles['muted']}>—</span>;
-    return <span className={styles['figure']}>{formatTokens(record.usage?.total_tokens ?? 0, tokenStyle)}</span>;
+    const tokens = record.usage?.total_tokens ?? 0;
+    return (
+      <div>
+        <span className={styles['figure']}>{formatTokens(tokens, tokenStyle)}</span>
+        {splitFoot(record)}
+      </div>
+    );
+  };
+
+  // A key that borrows a connection says how much of its traffic that connection served.
+  const splitFoot = (record: ApiKeyRecord) => {
+    const borrowed = record.usage?.borrowed_tokens;
+    if (borrowed === undefined) return null;
+    const total = record.usage?.total_tokens ?? 0;
+    return (
+      <div className={styles['muted']}>
+        {t('keys.usage_split', { own: formatTokens(Math.max(total - borrowed, 0), tokenStyle), borrowed: formatTokens(borrowed, tokenStyle) })}
+      </div>
+    );
   };
 
   const lastUsedCell = (record: ApiKeyRecord) => {
@@ -274,6 +292,7 @@ export const ApiKeysList: React.FC<ApiKeysListProps> = ({
                 />
                 <span className={styles['reading-foot']}>
                   {tokens > 0 ? t('keys.usage_tokens', { n: formatTokens(tokens, tokenStyle) }) : ''}
+                  {splitFoot(record)}
                 </span>
                 <span className={cn(styles['reading-foot'], styles['reading-foot-end'])}>
                   {lastUsed > 0 && <>{t('keys.col_last_used')} {lastUsedCell(record)}</>}

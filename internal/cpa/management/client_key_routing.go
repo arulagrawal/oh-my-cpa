@@ -28,6 +28,14 @@ type ClientKeySharedConnection struct {
 	AuthIndex         string `yaml:"auth_index" json:"auth_index"`
 	FiveHourRemaining int    `yaml:"five_hour_remaining" json:"five_hour_remaining"`
 	WeeklyRemaining   int    `yaml:"weekly_remaining" json:"weekly_remaining"`
+	// A nil limit leaves that window uncapped for the key.
+	FiveHourLimit *int `yaml:"five_hour_limit,omitempty" json:"five_hour_limit,omitempty"`
+	WeeklyLimit   *int `yaml:"weekly_limit,omitempty" json:"weekly_limit,omitempty"`
+}
+
+// Capped reports whether the key's use of the connection is limited.
+func (s ClientKeySharedConnection) Capped() bool {
+	return s.FiveHourLimit != nil || s.WeeklyLimit != nil
 }
 
 func ParseClientKeyRouting(raw string) (ClientKeyRouting, []string, error) {
@@ -63,6 +71,29 @@ func (r ClientKeyRouting) SharedIndexes(keys []string) map[string]bool {
 	return indexes
 }
 
+// CappedBorrowers maps each capped shared connection to its borrowing keys, as
+// usage-record identity -> routing fingerprint.
+func (r ClientKeyRouting) CappedBorrowers(keys []string, usageIdentity func(string) (string, error)) (map[string]map[string]string, error) {
+	borrowers := make(map[string]map[string]string)
+	for _, key := range keys {
+		routingFingerprint := r.Fingerprint(key)
+		for _, shared := range r.Keys[routingFingerprint].Shared {
+			if !shared.Capped() {
+				continue
+			}
+			identity, err := usageIdentity(key)
+			if err != nil {
+				return nil, err
+			}
+			if borrowers[shared.AuthIndex] == nil {
+				borrowers[shared.AuthIndex] = make(map[string]string)
+			}
+			borrowers[shared.AuthIndex][identity] = routingFingerprint
+		}
+	}
+	return borrowers, nil
+}
+
 func (c *Client) SupportsClientKeyRouting(ctx context.Context) (bool, error) {
 	var response struct {
 		Supported bool `json:"supported"`
@@ -81,6 +112,13 @@ type ClientKeyQuotaReading struct {
 	WeeklyResetAt     int64   `json:"weekly_reset_at"`
 	FiveHourRemaining float64 `json:"five_hour_remaining"`
 	WeeklyRemaining   float64 `json:"weekly_remaining"`
+	// Keys is each capped borrower's attributed consumption, by routing fingerprint.
+	Keys map[string]ClientKeyQuotaUsage `json:"keys,omitempty"`
+}
+
+type ClientKeyQuotaUsage struct {
+	FiveHourUsed float64 `json:"five_hour_used"`
+	WeeklyUsed   float64 `json:"weekly_used"`
 }
 
 func (c *Client) ReplaceClientKeyQuota(ctx context.Context, readings map[string]ClientKeyQuotaReading) error {
