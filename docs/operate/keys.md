@@ -47,20 +47,18 @@ connections** and assign its primary OAuth or API connections. CPA tries those
 connections in selection order. A scoped key can only use the connections assigned
 to it.
 
-To borrow a Claude OAuth connection, add it under **Shared Claude connections**
-and set the percentage to keep in each window. For example, reserve 50% of the
-5-hour window and 75% of the weekly window. CPA checks both windows before using
-the shared connection.
-
-To limit how much of a shared connection one key can consume, set the 5-hour and
-weekly quota the key may use, for example 20% and 40%. OMC attributes the connection's
+To borrow a Claude OAuth connection, add it under **Shared Claude connections** and
+set how much of each window the key can use. A new connection starts at 50% of the
+5-hour window and 25% of the weekly window, which leaves the rest for its owner. CPA
+checks both windows before using the shared connection and stops routing the key to it
+once either limit is reached. OMC measures a key's use by attributing the connection's
 used percentage to each key by its share of the window's request cost, so the owner's
-own traffic counts toward the total but not against the borrower. CPA stops routing
-the key to the connection once either window reaches its limit.
+own traffic counts toward the total but not against the borrower. The limit applies to
+one key: if several keys borrow the same connection, their limits add up.
 
 For two people who each own a Claude connection, give each key its own connection as
 primary and the other's as shared. Each key then uses its own connection first and
-borrows from the other's up to the configured limits.
+borrows from the other's up to its limits.
 
 Requests already in flight can use quota before the next
 observation arrives. OMC refreshes shared connections on a five-minute schedule,
