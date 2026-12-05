@@ -321,11 +321,12 @@ export interface ClientKeyRoutingPolicy {
   primary: string[];
   shared: {
     auth_index: string;
-    five_hour_remaining: number;
-    weekly_remaining: number;
-    /** Percent of the window this key may consume; absent means uncapped. */
+    /** Percent of each window this key may consume on the connection; absent means uncapped. */
     five_hour_limit?: number;
     weekly_limit?: number;
+    /** Percent of the connection to leave for everyone else; the console writes 0 and uses the limits. */
+    five_hour_remaining: number;
+    weekly_remaining: number;
   }[];
 }
 
