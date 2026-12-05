@@ -2308,6 +2308,135 @@
         }
       }
     },
+    "/v1/management/api-keys/{index}/routing": {
+      "get": {
+        "security": [
+          {
+            "CookieAuth": []
+          }
+        ],
+        "description": "Read a key's upstream connection policy and available connection identities.",
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "ClientKeys"
+        ],
+        "summary": "Read client API key routing",
+        "parameters": [
+          {
+            "type": "integer",
+            "description": "Client API key position",
+            "name": "index",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/api.ClientKeyRoutingDTO"
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          }
+        }
+      },
+      "put": {
+        "security": [
+          {
+            "CookieAuth": []
+          }
+        ],
+        "description": "Save per-key primary connections and shared Claude quota reserves. A null policy restores unrestricted routing.",
+        "consumes": [
+          "application/json"
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "ClientKeys"
+        ],
+        "summary": "Set client API key routing",
+        "parameters": [
+          {
+            "type": "integer",
+            "description": "Client API key position",
+            "name": "index",
+            "in": "path",
+            "required": true
+          },
+          {
+            "description": "Revision, key fingerprint and routing policy",
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/api.ClientKeyRoutingUpdateDTO"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "description": "Bad Request",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          }
+        }
+      }
+    },
     "/v1/management/audit/events": {
       "get": {
         "security": [
@@ -16040,6 +16169,60 @@
         }
       }
     },
+    "api.ClientKeyRoutingConnectionDTO": {
+      "type": "object",
+      "properties": {
+        "auth_index": {
+          "type": "string"
+        },
+        "can_share": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "provider": {
+          "type": "string"
+        }
+      }
+    },
+    "api.ClientKeyRoutingDTO": {
+      "type": "object",
+      "properties": {
+        "connections": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/api.ClientKeyRoutingConnectionDTO"
+          }
+        },
+        "policy": {
+          "$ref": "#/definitions/management.ClientKeyRoutePolicy"
+        },
+        "revision": {
+          "type": "string"
+        },
+        "supported": {
+          "type": "boolean"
+        }
+      }
+    },
+    "api.ClientKeyRoutingUpdateDTO": {
+      "type": "object",
+      "properties": {
+        "fingerprint": {
+          "type": "string"
+        },
+        "is_scoped": {
+          "type": "boolean"
+        },
+        "policy": {
+          "$ref": "#/definitions/management.ClientKeyRoutePolicy"
+        },
+        "revision": {
+          "type": "string"
+        }
+      }
+    },
     "api.ClientKeyUsageDTO": {
       "type": "object",
       "properties": {
@@ -25566,6 +25749,37 @@
         "synced": {
           "description": "Synced is true only when a pass drained everything it found and every\nrecord it captured reached usage_events.",
           "type": "boolean"
+        }
+      }
+    },
+    "management.ClientKeyRoutePolicy": {
+      "type": "object",
+      "properties": {
+        "primary": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "shared": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/management.ClientKeySharedConnection"
+          }
+        }
+      }
+    },
+    "management.ClientKeySharedConnection": {
+      "type": "object",
+      "properties": {
+        "auth_index": {
+          "type": "string"
+        },
+        "five_hour_remaining": {
+          "type": "integer"
+        },
+        "weekly_remaining": {
+          "type": "integer"
         }
       }
     },

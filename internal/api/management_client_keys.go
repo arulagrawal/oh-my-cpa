@@ -44,6 +44,7 @@ var (
 	errClientKeyDuplicate   = errors.New("api key already exists")
 	errClientKeyOutOfBounds = errors.New("key index out of bounds")
 	errClientKeyStaleIndex  = errors.New("the key at this position changed; reload and try again")
+	errClientKeyScoped      = errors.New("revoke the scoped key and create a replacement to rotate it")
 )
 
 func (h *Handler) projectClientAPIKeyItems(keys []string, aliases map[string]repository.ClientKeyAlias, includeKeys bool) []ClientAPIKeyItemDTO {
@@ -396,6 +397,11 @@ func (h *Handler) updateClientAPIKey(writer http.ResponseWriter, request *http.R
 			if state.ClientKeys[index] != expectedKey {
 				return errClientKeyStaleIndex
 			}
+			if strings.TrimSpace(expectedKey) != updatedKey {
+				if err := checkClientKeyRotation(state.ViewYAML, expectedKey); err != nil {
+					return err
+				}
+			}
 			if expectedFingerprint != "" && security.FingerprintOrRedacted(h.cipher, "client-key", strings.TrimSpace(state.ClientKeys[index])) != expectedFingerprint {
 				return errClientKeyStaleIndex
 			}
@@ -411,6 +417,10 @@ func (h *Handler) updateClientAPIKey(writer http.ResponseWriter, request *http.R
 			_ = h.recordAudit(request, "api_key.update", "client_api_key", targetLabel, "failure", map[string]any{"error": mutErr.Error()})
 			if errors.Is(mutErr, errClientKeyOutOfBounds) {
 				writeError(writer, http.StatusNotFound, "key index out of bounds")
+				return
+			}
+			if errors.Is(mutErr, errClientKeyScoped) {
+				writeJSON(writer, http.StatusConflict, map[string]string{"error": mutErr.Error(), "code": "client_key_scoped"})
 				return
 			}
 			if errors.Is(mutErr, errClientKeyDuplicate) || errors.Is(mutErr, errClientKeyStaleIndex) {
@@ -451,6 +461,28 @@ func (h *Handler) updateClientAPIKey(writer http.ResponseWriter, request *http.R
 	if expectedFingerprint != "" && security.FingerprintOrRedacted(h.cipher, "client-key", strings.TrimSpace(currentKeys[index])) != expectedFingerprint {
 		writeJSON(writer, http.StatusConflict, map[string]string{"error": errClientKeyStaleIndex.Error(), "code": "resource_conflict"})
 		return
+	}
+	if strings.TrimSpace(currentKeys[index]) != updatedKey {
+		supported, err := client.SupportsClientKeyRouting(request.Context())
+		if err != nil {
+			writeCPAFacadeError(writer, err)
+			return
+		}
+		if supported {
+			raw, err := client.ConfigYAML(request.Context())
+			if err != nil {
+				writeCPAFacadeError(writer, err)
+				return
+			}
+			if err := checkClientKeyRotation(raw, currentKeys[index]); err != nil {
+				if errors.Is(err, errClientKeyScoped) {
+					writeJSON(writer, http.StatusConflict, map[string]string{"error": err.Error(), "code": "client_key_scoped"})
+				} else {
+					writeCPAFacadeError(writer, err)
+				}
+				return
+			}
+		}
 	}
 	for pos, existing := range currentKeys {
 		if pos != index && strings.TrimSpace(existing) == updatedKey {

@@ -1,3 +1,4 @@
+import type { ClientKeyRoutingResult, ClientKeyRoutingUpdate } from '../types/providers';
 import type { BackupAuthorization, BackupArchive, BackupAutomation, BackupAutomationInput, DatabaseBackupJob, DatabaseBackupsResponse } from '../types/databaseBackup';
 import type {
   RoutingBoard,
@@ -773,6 +774,17 @@ export const api = {
    * A caller that opts in gets it at its own cache entry - see the query keys on the
    * key page and the dashboard - because one entry cannot answer both contracts.
    */
+  async getClientKeyRouting(index: number): Promise<ClientKeyRoutingResult> {
+    return request<ClientKeyRoutingResult>(`/management/api-keys/${index}/routing`);
+  },
+
+  async putClientKeyRouting(index: number, update: ClientKeyRoutingUpdate): Promise<void> {
+    return request<void>(`/management/api-keys/${index}/routing`, {
+      method: 'PUT',
+      body: JSON.stringify(update),
+    });
+  },
+
   async getClientAPIKeys(includeKeys = false): Promise<{ keys: ClientAPIKeyItem[]; total: number }> {
     return request<{ keys: ClientAPIKeyItem[]; total: number }>(
       `/management/api-keys${includeKeys ? '?include_keys=true' : ''}`,

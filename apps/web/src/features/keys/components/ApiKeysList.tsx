@@ -2,8 +2,9 @@ import { useTimeZone } from '../../../shared/utils/TimeZoneProvider';
 import React from 'react';
 import { Button } from '@/shared/components/ui/button';
 import type { ColumnsType } from '@/shared/components/common/DataTable';
-import { DeleteOutlined, EditOutlined, EyeInvisibleOutlined, EyeOutlined, HistoryOutlined, KeyOutlined } from '../../../shared/components/icons';
+import { BranchesOutlined, DeleteOutlined, EditOutlined, EyeInvisibleOutlined, EyeOutlined, HistoryOutlined, KeyOutlined } from '../../../shared/components/icons';
 import { useT } from '../../../shared/i18n';
+import { isDemoMode } from '../../../shared/types/demoMode';
 import { maskKeyText } from '../../../shared/utils/maskKey';
 import { formatTimeAgo } from '../../../shared/utils/format';
 import { formatTokens } from '../../../shared/types/tokenDisplay';
@@ -45,6 +46,7 @@ export interface ApiKeysListProps {
   isReadOnly?: boolean;
   /** Opens the row's editor: one panel for its name and its secret. */
   onEdit: (index: number) => void;
+  onRouting: (record: ApiKeyRecord) => void;
   onDelete: (record: ApiKeyRecord) => void;
   onViewRequests: (record: ApiKeyRecord) => void;
 }
@@ -66,6 +68,7 @@ export const ApiKeysList: React.FC<ApiKeysListProps> = ({
   isBusy = false,
   isReadOnly = false,
   onEdit,
+  onRouting,
   onDelete,
   onViewRequests,
 }) => {
@@ -181,6 +184,15 @@ export const ApiKeysList: React.FC<ApiKeysListProps> = ({
   // action is disabled and says why, because that absence is worth seeing.
   const renderActions = (record: ApiKeyRecord) => (
     <div className="row-actions">
+      {!isDemoMode() && <Tooltip title={t('keys.routing')}>
+        <Button
+          variant="ghost"
+          size="sm"
+          icon={<BranchesOutlined />}
+          aria-label={t('keys.routing')}
+          onClick={() => onRouting(record)}
+        />
+      </Tooltip>}
       <Tooltip title={record.usageFingerprint ? t('keys.view_requests') : t('keys.not_linked')}>
         <Button
           size="sm"

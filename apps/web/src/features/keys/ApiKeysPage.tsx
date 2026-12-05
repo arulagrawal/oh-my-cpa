@@ -15,6 +15,7 @@ import { useOptimisticClientKeyMutation } from '../../shared/hooks/useConfigMuta
 import { invalidateQueriesSilently } from '../../shared/utils/progressSources';
 import { useT } from '../../shared/i18n';
 import { ApiKeysList } from './components/ApiKeysList';
+import { ClientKeyRoutingDrawer } from './components/ClientKeyRoutingDrawer';
 import { buildKeyRecords, summarizeKeys, type ApiKeyRecord, type KeyUseFilter } from './components/keyOverview';
 import type { ClientAPIKeyItem, ClientKeyUsageItem } from '../../shared/types/providers';
 import { PageHeader } from '../../shared/components/common/PageHeader';
@@ -113,6 +114,7 @@ export const ApiKeysPage: React.FC = () => {
     staleTime: 60_000,
   });
 
+  const [routingRecord, setRoutingRecord] = React.useState<ApiKeyRecord | null>(null);
   const [searchQuery, setSearchQuery] = React.useState('');
   const [useFilter, setUseFilter] = React.useState<KeyUseFilter>('all');
   const [editor, setEditor] = React.useState<EditorState>(CLOSED_EDITOR);
@@ -139,6 +141,7 @@ export const ApiKeysPage: React.FC = () => {
     formatError: (err) => {
       const code = apiErrorCode(err);
       if (code === 'resource_conflict') return t('keys.duplicate');
+      if (code === 'client_key_scoped') return t('keys.routing_rotate');
       if (code === 'key_identity_pending') return t('keys.rename_conflict');
       return describeError(err);
     },
@@ -534,9 +537,12 @@ export const ApiKeysPage: React.FC = () => {
         isBusy={false}
         isReadOnly={false}
         onEdit={openKeyEditor}
+        onRouting={setRoutingRecord}
         onDelete={(record) => void handleDeleteRecord(record)}
         onViewRequests={viewRequestsFor}
       />
+
+      {routingRecord && <ClientKeyRoutingDrawer record={routingRecord} onClose={() => setRoutingRecord(null)} />}
 
       {/* One editor for both of a key's editable parts: the secret CPA authenticates it with,
           and the name this console shows it by. */}

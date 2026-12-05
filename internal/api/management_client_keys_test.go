@@ -1,11 +1,17 @@
 package api
 
 import (
+	"crypto/sha256"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 
+	"github.com/oh-my-cpa/oh-my-cpa/internal/cpa/management"
+	"github.com/oh-my-cpa/oh-my-cpa/internal/repository"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/security"
 )
 
@@ -131,5 +137,134 @@ func TestManagementClientAPIKeyAcceptsMaxLengthAndDistinguishes413(t *testing.T)
 	resp, payload = doJSON(t, client, http.MethodPost, baseURL+"/omc/api/v1/management/api-keys", oversized)
 	if resp.StatusCode != http.StatusRequestEntityTooLarge || !strings.Contains(string(payload), requestTooLargeCode) {
 		t.Fatalf("oversized body status = %d body %s, want 413 request_too_large", resp.StatusCode, payload)
+	}
+}
+
+func TestClientKeyRoutingValidatesConnectionAndReserve(t *testing.T) {
+	connections := clientKeyRoutingConnections([]management.AuthFile{
+		{AuthIndex: "claude", Provider: "claude", Name: "claude-leason"},
+		{AuthIndex: "ambiguous", Provider: "claude", Name: "first"},
+		{AuthIndex: "ambiguous", Provider: "claude", Name: "second"},
+	})
+	addClientKeyAPIConnections(connections, []ProviderItemDTO{
+		{Name: "Claude API", Family: "claude", AuthIndexes: []string{"api"}},
+	})
+	policy := management.ClientKeyRoutePolicy{
+		Primary: []string{"api"},
+		Shared: []management.ClientKeySharedConnection{
+			{AuthIndex: "claude", FiveHourRemaining: 50, WeeklyRemaining: 75},
+		},
+	}
+	if !validClientKeyPolicy(policy, connections) {
+		t.Fatal("an API connection can be primary and Claude OAuth can be shared")
+	}
+	policy.Shared[0].WeeklyRemaining = 101
+	if validClientKeyPolicy(policy, connections) {
+		t.Fatal("accepted out-of-range reserve")
+	}
+	policy.Shared[0] = management.ClientKeySharedConnection{AuthIndex: "api"}
+	policy.Primary = []string{"claude"}
+	if validClientKeyPolicy(policy, connections) {
+		t.Fatal("accepted an API connection without OAuth quota as shared")
+	}
+	policy.Primary, policy.Shared = []string{"ambiguous"}, nil
+	if validClientKeyPolicy(policy, connections) {
+		t.Fatal("accepted an ambiguous connection")
+	}
+}
+
+func TestClientKeyQuotaReadingUsesAccountWideClaudeWindows(t *testing.T) {
+	snapshot := repository.QuotaSnapshotRecord{
+		Provider: "claude", ObservedAtMS: 100,
+		WindowsJSON: `[
+			{"id":"five_hour","scope":"standard","remaining_percent":60,"reset_at_ms":200},
+			{"id":"seven_day","scope":"standard","remaining_percent":80,"reset_at_ms":300},
+			{"id":"seven_day_opus","scope":"model","remaining_percent":10,"reset_at_ms":400}
+		]`,
+	}
+	reading, ok := clientKeyQuotaReading("claude", snapshot)
+	if !ok || reading.FiveHourRemaining != 60 || reading.WeeklyRemaining != 80 ||
+		reading.ObservedAt != 100 || reading.FiveHourResetAt != 200 || reading.WeeklyResetAt != 300 {
+		t.Fatalf("unexpected reading: %+v, %v", reading, ok)
+	}
+	snapshot.WindowsJSON = `[{"id":"seven_day_opus","scope":"model","remaining_percent":90,"reset_at_ms":300}]`
+	if _, ok := clientKeyQuotaReading("claude", snapshot); ok {
+		t.Fatal("accepted quota without both account windows")
+	}
+}
+
+func TestClientKeyRoutingRejectsRotatingScopedKey(t *testing.T) {
+	routing := management.ClientKeyRouting{Secret: strings.Repeat("12", 32)}
+	raw := "access:\n  api-keys: [scoped, unrestricted]\n  key-routing:\n    secret-key: " + routing.Secret +
+		"\n    keys:\n      " + routing.Fingerprint("scoped") + ": { primary: [alpha] }\n"
+	if err := checkClientKeyRotation(raw, "scoped"); !errors.Is(err, errClientKeyScoped) {
+		t.Fatalf("scoped rotation = %v", err)
+	}
+	if err := checkClientKeyRotation(raw, "unrestricted"); err != nil {
+		t.Fatalf("unrestricted rotation = %v", err)
+	}
+}
+
+func TestClientKeyRoutingFacadeChecksRevisionAndWritesOnePolicy(t *testing.T) {
+	const raw = "config-version: 8\naccess: {api-keys: [tenant-key]}\n"
+	etag := fmt.Sprintf(`"%x"`, sha256.Sum256([]byte(raw)))
+	var writes atomic.Int32
+	var keyFingerprint string
+	client, baseURL, _ := startDashboardTestServerStoring(t, raw, func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method + " " + r.URL.Path {
+		case "GET /v8/management/config.yaml":
+			w.Header().Set("ETag", etag)
+			_, _ = w.Write([]byte(raw))
+		case "GET /v8/management/routing/client-key-quota":
+			_, _ = w.Write([]byte(`{"supported":true}`))
+		case "GET /v8/management/credentials":
+			_, _ = w.Write([]byte(`{"files":[{"name":"claude-arul","auth_index":"arul","provider":"claude"},{"name":"claude-leason","auth_index":"leason","provider":"claude"}]}`))
+		case "PUT /v8/management/config/access/key-routing":
+			writes.Add(1)
+			if r.Header.Get("If-Match") != etag {
+				t.Error("routing write did not guard the exact backed-up file")
+			}
+			var rule management.ClientKeyRouting
+			if err := json.NewDecoder(r.Body).Decode(&rule); err != nil {
+				t.Error(err)
+			}
+			policy := rule.Keys[rule.Fingerprint("tenant-key")]
+			if len(rule.Secret) != 64 || len(rule.Keys) != 1 || len(policy.Primary) != 1 || policy.Primary[0] != "arul" ||
+				len(policy.Shared) != 1 || policy.Shared[0].AuthIndex != "leason" || policy.Shared[0].WeeklyRemaining != 75 {
+				t.Error("gateway received an incorrect routing policy")
+			}
+			w.WriteHeader(http.StatusOK)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}, func(h *Handler) {
+		var err error
+		keyFingerprint, err = security.Fingerprint(h.cipher, "client-key", "tenant-key")
+		if err != nil {
+			t.Fatal(err)
+		}
+	})
+	endpoint := baseURL + "/omc/api/v1/management/api-keys/0/routing"
+	response, body := getJSON(t, client, endpoint)
+	var current ClientKeyRoutingDTO
+	if response.StatusCode != http.StatusOK || json.Unmarshal(body, &current) != nil ||
+		!current.Supported || current.Revision == "" || len(current.Connections) != 2 || strings.Contains(string(body), "tenant-key") {
+		t.Fatalf("read routing = %d %s", response.StatusCode, body)
+	}
+	for _, attempt := range []struct {
+		revision string
+		want     int
+	}{
+		{revision: "stale", want: http.StatusConflict},
+		{revision: current.Revision, want: http.StatusNoContent},
+	} {
+		body := fmt.Sprintf(`{"revision":%q,"fingerprint":%q,"is_scoped":true,"policy":{"primary":["arul"],"shared":[{"auth_index":"leason","five_hour_remaining":50,"weekly_remaining":75}]}}`, attempt.revision, keyFingerprint)
+		response, received := doJSON(t, client, http.MethodPut, endpoint, body)
+		if response.StatusCode != attempt.want {
+			t.Fatalf("save returned %d, want %d: %s", response.StatusCode, attempt.want, received)
+		}
+	}
+	if writes.Load() != 1 {
+		t.Fatalf("gateway writes = %d, want 1", writes.Load())
 	}
 }

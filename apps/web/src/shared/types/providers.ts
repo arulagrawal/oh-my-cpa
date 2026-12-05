@@ -313,3 +313,26 @@ export interface RefreshProviderBalancesPayload {
   balance_key?: string;
 }
 
+
+export interface ClientKeyRoutingPolicy {
+  primary: string[];
+  shared: {
+    auth_index: string;
+    five_hour_remaining: number;
+    weekly_remaining: number;
+  }[];
+}
+
+export interface ClientKeyRoutingResult {
+  supported: boolean;
+  revision?: string;
+  policy: (Omit<ClientKeyRoutingPolicy, 'shared'> & { shared?: ClientKeyRoutingPolicy['shared'] }) | null;
+  connections?: { auth_index: string; name: string; provider: string; can_share: boolean }[];
+}
+
+export interface ClientKeyRoutingUpdate {
+  revision: string;
+  fingerprint: string;
+  is_scoped: boolean;
+  policy: ClientKeyRoutingPolicy | null;
+}

@@ -108,10 +108,6 @@ func (h *Handler) runQuotaAutoRefreshRound(ctx context.Context) (quotaAutoRefres
 		}
 	}
 	hasPendingSync := len(h.quotaAutoPause.snapshotPendingManualSync()) > 0
-	if !settings.IsEnabled() && !pauseSettings.AnyEnabled() && !hasActivePauses && !hasPendingSync {
-		return quotaAutoRefreshRound{}, nil
-	}
-
 	instance, err := h.repo.GetInstance(ctx, defaultInstanceID())
 	if errors.Is(err, sql.ErrNoRows) {
 		// A deployment with no gateway configured yet has nothing to read.
@@ -123,6 +119,10 @@ func (h *Handler) runQuotaAutoRefreshRound(ctx context.Context) (quotaAutoRefres
 	client, err := h.clientForInstance(ctx, instance)
 	if err != nil {
 		return quotaAutoRefreshRound{}, err
+	}
+	shared, routingErr := h.sharedClientKeyConnections(ctx, client)
+	if !settings.IsEnabled() && !pauseSettings.AnyEnabled() && !hasActivePauses && !hasPendingSync && len(shared) == 0 {
+		return quotaAutoRefreshRound{}, routingErr
 	}
 	snapshotMaxEventID, hasSnapshotWatermark := h.latestErrorEventID(ctx)
 	filesResp, err := client.AuthFiles(ctx)
@@ -156,7 +156,7 @@ func (h *Handler) runQuotaAutoRefreshRound(ctx context.Context) (quotaAutoRefres
 	resumed := h.reconcileAutoPausesInRound(ctx, filesByIndex, claims, nowMS)
 	if len(authIndexes) == 0 {
 		h.quotaAutoPause.forgetExcept(filesByIndex)
-		return quotaAutoRefreshRound{AutoResumed: resumed}, nil
+		return quotaAutoRefreshRound{AutoResumed: resumed}, routingErr
 	}
 	snapshots, err := h.repo.GetLatestQuotaSnapshots(ctx, authIndexes)
 	if err != nil {
@@ -232,7 +232,12 @@ func (h *Handler) runQuotaAutoRefreshRound(ctx context.Context) (quotaAutoRefres
 		if gate := h.quotaReadGates.forFile(file); gate != nil {
 			candidate.ReadBackoffUntilMS = gate.scheduledReadAt(authIndex)
 		}
-		if trigger := quota.AutoRefreshTrigger(settings, candidate, nowMS); trigger != quota.AutoRefreshTriggerNone {
+		trigger := quota.AutoRefreshTrigger(settings, candidate, nowMS)
+		if trigger == quota.AutoRefreshTriggerNone && shared[authIndex] && canShareClientKeyConnection(file) && !file.Disabled &&
+			nowMS >= candidate.ReadBackoffUntilMS && isSharedQuotaRefreshDue(candidate, nowMS) {
+			trigger = quota.AutoRefreshTriggerInterval
+		}
+		if trigger != quota.AutoRefreshTriggerNone {
 			due = append(due, dueCredential{file: file, prior: prior, trigger: trigger, observedMS: candidate.LastObservedAtMS, cooldownRecoverAtMS: expiredCooldowns[authIndex]})
 			dueIndex[authIndex] = true
 		}
@@ -363,12 +368,20 @@ func (h *Handler) runQuotaAutoRefreshRound(ctx context.Context) (quotaAutoRefres
 		}(credential.file, credential.prior, credential.trigger, credential.cooldownRecoverAtMS)
 	}
 	wg.Wait()
+	if len(shared) != 0 {
+		for index := range shared {
+			if file := filesByIndex[index]; claims[index] != 1 || file.Disabled || !canShareClientKeyConnection(file) {
+				delete(shared, index)
+			}
+		}
+		routingErr = h.publishClientKeyQuota(ctx, client, shared)
+	}
 	h.quotaAutoRefresh.forgetExcept(filesByIndex)
 	h.quotaReadGates.forgetExcept(filesByIndex)
 	if round.Refreshed > 0 || round.CooldownsCleared > 0 || round.Failed > 0 {
 		h.publishStateSync("management-quota")
 	}
-	return round, nil
+	return round, routingErr
 }
 
 func (h *Handler) logQuotaAutoRefreshFailure(err error) {

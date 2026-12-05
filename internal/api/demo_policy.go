@@ -233,6 +233,7 @@ var demoPolicy = []demoPolicyRule{
 	// The gateway key list. Creating and deleting keys are refused below; reading them is
 	// what the key page is.
 	{http.MethodGet, "/api/v1/management/api-keys", demoAllow, ""},
+	{http.MethodGet, "/api/v1/management/api-keys/{index}/routing", demoRefuse, "gateway key routing is unavailable"},
 	{http.MethodGet, "/api/v1/usage/ingest-status", demoAllow, ""},
 	{http.MethodGet, "/api/v1/usage/events", demoAllow, ""},
 	{http.MethodGet, "/api/v1/usage/events/{id}", demoAllow, ""},
@@ -398,6 +399,7 @@ var demoPolicy = []demoPolicyRule{
 	{http.MethodPut, "/api/v1/management/config/{key}", demoRefuse, "writing the gateway configuration is disabled"},
 	{http.MethodPost, "/api/v1/management/api-keys", demoRefuse, "changing gateway key material is disabled"},
 	{http.MethodPut, "/api/v1/management/api-keys/{index}", demoRefuse, "changing gateway key material is disabled"},
+	{http.MethodPut, "/api/v1/management/api-keys/{index}/routing", demoRefuse, "changing gateway key routing is disabled"},
 	{http.MethodDelete, "/api/v1/management/api-keys/{index}", demoRefuse, "changing gateway key material is disabled"},
 	{http.MethodPost, "/api/v1/management/providers", demoRefuse, "changing provider configuration is disabled"},
 	{http.MethodPut, "/api/v1/management/providers/{id}", demoRefuse, "changing provider configuration is disabled"},

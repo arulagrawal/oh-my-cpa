@@ -39,3 +39,24 @@ Rotate both processes from one deployment change:
 For an existing CPA on separate hosts, update its `management.secret-key` (or
 `MANAGEMENT_PASSWORD`) and OMC's environment in the same maintenance window, then
 stop and start both processes so they load the new values.
+
+## Routing client API keys
+
+Open **API Keys**, then **Connection routing** on the key's row. Choose **Selected
+connections** and assign its primary OAuth or API connections. CPA tries those
+connections in selection order. A scoped key can only use the connections assigned
+to it.
+
+To borrow a Claude OAuth connection, add it under **Shared Claude connections**
+and set the percentage to keep in each window. For example, reserve 50% of the
+5-hour window and 75% of the weekly window. CPA checks both windows before using
+the shared connection. Requests already in flight can use quota before the next
+observation arrives. OMC refreshes shared connections on a five-minute schedule,
+and CPA skips borrowing when a reading is missing, older than 15 minutes, or from
+a window that has reset.
+
+This feature requires the CPA fork with client-key routing support. Scoped keys
+support HTTP Chat Completions, Completions, Responses and Messages, including
+streaming, plus Responses WebSocket, `GET /v1/models` and Messages token counts.
+Keep the fork installed while scoped keys are active. To rotate a scoped key,
+create and scope the replacement before giving it to clients, then revoke the old key.

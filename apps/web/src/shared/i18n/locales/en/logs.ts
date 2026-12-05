@@ -126,6 +126,7 @@ export default {
   'audit.action.api_key.create': 'Created a client key',
   'audit.action.api_key.delete': 'Deleted a client key',
   'audit.action.api_key.reveal': 'Revealed client keys',
+  'audit.action.client_key.routing': 'Updated client key routing',
   'audit.action.client_key.alias_set': 'Named a client key',
   'audit.action.client_key.alias_clear': 'Cleared a client key\'s name',
   'audit.action.provider.create': 'Added a provider',
